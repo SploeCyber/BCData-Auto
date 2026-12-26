@@ -1,0 +1,29 @@
+{
+  "versions": {
+    "en": {
+      "15.7.0": "v15.7.0-en-kr-tw/en-15.7.0.tar.xz",
+      "15.7.1": "v15.7.1-en-kr-tw/en-15.7.1.tar.xz",
+      "16.0.0": "v16.0.0-en-kr-tw/en-16.0.0.tar.xz",
+      "16.0.1": "v16.0.1-en-kr-tw/en-16.0.1.tar.xz"
+    },
+    "kr": {
+      "15.7.0": "v15.7.0-en-kr-tw/kr-15.7.0.tar.xz",
+      "15.7.1": "v15.7.1-en-kr-tw/kr-15.7.1.tar.xz",
+      "16.0.0": "v16.0.0-en-kr-tw/kr-16.0.0.tar.xz",
+      "16.0.1": "v16.0.1-en-kr-tw/kr-16.0.1.tar.xz"
+    },
+    "tw": {
+      "15.7.0": "v15.7.0-en-kr-tw/tw-15.7.0.tar.xz",
+      "15.7.1": "v15.7.1-en-kr-tw/tw-15.7.1.tar.xz",
+      "16.0.0": "v16.0.0-en-kr-tw/tw-16.0.0.tar.xz",
+      "16.0.1": "v16.0.1-en-kr-tw/tw-16.0.1.tar.xz"
+    },
+    "jp": {
+      "16.0.3": "v16.0.3-jp/jp-16.0.3.tar.xz",
+      "16.0.4": "v16.0.4-jp/jp-16.0.4.tar.xz",
+      "16.1.0": "v16.1.0-jp/jp-16.1.0.tar.xz",
+      "16.1.1": "v16.1.1-jp/jp-16.1.1.tar.xz"
+    }
+  },
+  "base_url": "https://github.com/SploeCyber/BCData-Auto/releases/download/"
+}

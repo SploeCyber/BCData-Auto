@@ -1,0 +1,22 @@
+name: Verify game data
+on:
+  push:
+    branches: [main, verify-optimization]
+  pull_request:
+  schedule:
+    - cron: "15 4 * * 0"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n scripts/setup_tools.sh
+          python3 -m unittest discover -s tests -v
+          python3 verify_releases.py

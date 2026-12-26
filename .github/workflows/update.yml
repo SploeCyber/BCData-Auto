@@ -1,0 +1,102 @@
+name: Update game data
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      regions:
+        description: Comma-separated regions
+        default: en,jp,kr,tw
+      force:
+        description: Rebuild known versions without overwriting releases
+        type: boolean
+        default: false
+      preview:
+        description: Build and test without publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: update-game-data
+  cancel-in-progress: false
+env:
+  REGIONS: ${{ inputs.regions || 'en,jp,kr,tw' }}
+  FORCE: ${{ inputs.force || false }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: keys
+        run: bash scripts/setup_tools.sh keys >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/bin/apkdown
+            ~/.cargo/bin/apkdown.rev
+          key: apkdown-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.apkdown }}
+      - run: bash scripts/setup_tools.sh check
+      - id: check
+        run: |
+          args=(--regions "$REGIONS" --dry-run)
+          if [[ "$FORCE" == true ]]; then args+=(--force); fi
+          python3 update.py "${args[@]}"
+      - uses: actions/setup-java@v5
+        if: steps.check.outputs.needed == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache@v5
+        if: steps.check.outputs.needed == 'true'
+        with:
+          path: |
+            ~/.cargo/bin/tbctk-cli
+            ~/.cargo/bin/tbctk-cli.rev
+          key: tbctk-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.tbctk }}
+      - uses: actions/cache@v5
+        if: steps.check.outputs.needed == 'true'
+        with:
+          path: lib/APKEditor.jar
+          key: jar-${{ steps.keys.outputs.jar }}
+      - if: steps.check.outputs.needed == 'true'
+        run: |
+          bash scripts/setup_tools.sh build
+          args=(--regions "$REGIONS" --skip-git)
+          if [[ "$FORCE" == true ]]; then args+=(--force); fi
+          python3 update.py "${args[@]}"
+          python3 -c 'import pathlib, verify_releases as v; [print(p,v.inspect_archive(p)) for p in pathlib.Path("out").glob("*.tar.xz")]'
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.needed == 'true' && !inputs.preview && github.ref == 'refs/heads/main'
+        with:
+          name: game-data
+          path: out/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: needs.build.outputs.needed == 'true' && !inputs.preview && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: game-data
+          path: out/
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 update.py --regions "$REGIONS" --publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,6 @@
+apks/
+/game_data/
+out/
+__pycache__/
+/lib/APKEditor.jar
+/lib/*.part
