@@ -18,5 +18,4 @@ jobs:
           persist-credentials: false
       - run: |
           bash -n scripts/setup_tools.sh
-          python3 -m unittest discover -s tests -v
-          python3 verify_releases.py
+          python3 verify_ci.py

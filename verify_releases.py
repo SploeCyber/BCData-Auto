@@ -35,6 +35,8 @@ def verify():
             return cc, version, inspect_archive(path)
 
     entries = [(c, v, p) for c, versions in meta["versions"].items() for v, p in versions.items()]
+    if not entries:
+        raise ValueError("No release assets in metadata")
     result = {}
     with ThreadPoolExecutor(4) as pool:
         for c, v, info in pool.map(check, entries):
@@ -45,6 +47,7 @@ def verify():
         target.write_text(json.dumps(result, indent=2) + "\n")
     elif result != json.loads(target.read_text()):
         raise SystemExit("Release contents differ from checksums.json")
+    return result
 
 
 if __name__ == "__main__":
