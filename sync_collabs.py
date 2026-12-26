@@ -7,6 +7,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 SOURCE = "https://battlecats.miraheze.org/wiki/Cat_Release_Order"
+API = ("https://battlecats.miraheze.org/w/api.php?action=parse"
+       "&page=Cat_Release_Order&prop=text&format=json&formatversion=2")
 TARGET = Path(__file__).with_name("collabs.json")
 ALIASES = {
     "Baki Hanma": "Baki",
@@ -75,13 +77,29 @@ def merge(groups, rows):
     return {name: sorted(ids) for name, ids in groups.items()}
 
 
+def fetch_page():
+    headers = {"User-Agent": "BCData-Auto/1.0 (+https://github.com/SploeCyber/BCData-Auto)"}
+    for url in (API, SOURCE):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=45) as response:
+                text = response.read().decode("utf-8")
+            if url == API:
+                text = json.loads(text)["parse"]["text"]
+            if not isinstance(text, str) or "<tr" not in text:
+                raise ValueError("Missing release table")
+            print("Fetched release table via", "MediaWiki API" if url == API else "Wiki page")
+            return text
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"Failed to read {url}: {exc}", file=sys.stderr)
+    raise SystemExit("Cannot refresh collabs from Wiki. Existing index preserved.")
+
+
 def main():
     if len(sys.argv) == 2:
         html = Path(sys.argv[1]).read_text(encoding="utf-8")
     else:
-        req = urllib.request.Request(SOURCE, headers={"User-Agent": "BCData-Auto/1.0 (+https://github.com/SploeCyber/BCData-Auto)"})
-        with urllib.request.urlopen(req, timeout=45) as response:
-            html = response.read().decode("utf-8")
+        html = fetch_page()
     parser = ReleaseTable()
     parser.feed(html)
     parser.close()

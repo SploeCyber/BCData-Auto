@@ -1,8 +1,22 @@
 import unittest
-from sync_collabs import ReleaseTable, merge
+from unittest.mock import patch
+from io import BytesIO
+from sync_collabs import ReleaseTable, merge, fetch_page
 
 
 class CollabTests(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_api_and_fallback(self, open_url):
+        open_url.side_effect = [BytesIO(b'{"parse":{"text":"<tr>API</tr>"}}'),
+                                PermissionError("403"), BytesIO(b"<tr>HTML</tr>")]
+        self.assertEqual(fetch_page(), "<tr>API</tr>")
+        self.assertEqual(fetch_page(), "<tr>HTML</tr>")
+
+    @patch("urllib.request.urlopen", side_effect=PermissionError("403"))
+    def test_both_sources_blocked(self, open_url):
+        with self.assertRaises(SystemExit):
+            fetch_page()
+
     def test_links(self):
         parser = ReleaseTable()
         for i, title in enumerate(["Pikotaro Collaboration Event/Gacha Drop",
