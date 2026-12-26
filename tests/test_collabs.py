@@ -1,10 +1,16 @@
 import unittest
 from unittest.mock import patch
 from io import BytesIO
-from sync_collabs import ReleaseTable, merge, fetch_page
+from urllib.error import HTTPError
+from sync_collabs import ReleaseTable, merge, fetch_page, WikiDenied
 
 
 class CollabTests(unittest.TestCase):
+    @patch("urllib.request.urlopen", side_effect=HTTPError("wiki", 403, "Forbidden", {}, None))
+    def test_explicit_denial(self, open_url):
+        with self.assertRaises(WikiDenied):
+            fetch_page()
+
     @patch("urllib.request.urlopen")
     def test_api_and_fallback(self, open_url):
         open_url.side_effect = [BytesIO(b'{"parse":{"text":"<tr>API</tr>"}}'),

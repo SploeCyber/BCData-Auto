@@ -15,9 +15,24 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
-      - run: |
-          python3 -m unittest discover -s tests -p test_collabs.py
-          python3 sync_collabs.py
+      - name: Test importer
+        run: python3 -m unittest discover -s tests -p test_collabs.py
+      - name: Refresh collab index
+        id: refresh
+        run: |
+          status=0
+          python3 sync_collabs.py --ci || status=$?
+          if [[ "$status" == 3 ]]; then
+            echo '## ⚠️ Sync skipped — Wiki denied access (HTTP 403)' >> "$GITHUB_STEP_SUMMARY"
+            echo 'The existing collab index passed validation. No new Wiki data was fetched.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$status" != 0 ]]; then exit "$status"; fi
+          echo '## Wiki data fetched and validated' >> "$GITHUB_STEP_SUMMARY"
+          echo 'fresh=true' >> "$GITHUB_OUTPUT"
+      - name: Publish changes
+        if: steps.refresh.outputs.fresh == 'true'
+        run: |
           if git diff --quiet -- collabs.json; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import urllib.request
+from urllib.error import HTTPError
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -77,7 +78,12 @@ def merge(groups, rows):
     return {name: sorted(ids) for name, ids in groups.items()}
 
 
+class WikiDenied(Exception):
+    """Both public sources explicitly denied access."""
+
+
 def fetch_page():
+    denied = 0
     headers = {"User-Agent": "BCData-Auto/1.0 (+https://github.com/SploeCyber/BCData-Auto)"}
     for url in (API, SOURCE):
         try:
@@ -91,19 +97,40 @@ def fetch_page():
             print("Fetched release table via", "MediaWiki API" if url == API else "Wiki page")
             return text
         except (OSError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, HTTPError) and exc.code == 403:
+                denied += 1
             print(f"Failed to read {url}: {exc}", file=sys.stderr)
+    if denied == 2:
+        raise WikiDenied
     raise SystemExit("Cannot refresh collabs from Wiki. Existing index preserved.")
 
 
 def main():
-    if len(sys.argv) == 2:
+    previous = json.loads(TARGET.read_text(encoding="utf-8"))
+    if not isinstance(previous, dict) or not previous or not all(
+        name.strip() and isinstance(ids, list) and ids
+        and all(type(i) is int and 0 <= i < 100000 for i in ids)
+        for name, ids in previous.items()
+    ):
+        raise ValueError("Invalid collab index")
+    ids = [i for group in previous.values() for i in group]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate collab ID")
+    if sys.argv[1:] == ["--ci"]:
+        try:
+            html = fetch_page()
+        except WikiDenied:
+            print("::warning::Wiki returned HTTP 403. Refresh skipped. Existing index validated.")
+            print(f"Existing index: {len(previous)} groups, {len(ids)} cats")
+            sys.exit(3)
+    elif len(sys.argv) == 2:
         html = Path(sys.argv[1]).read_text(encoding="utf-8")
     else:
         html = fetch_page()
     parser = ReleaseTable()
     parser.feed(html)
     parser.close()
-    groups = merge(json.loads(TARGET.read_text(encoding="utf-8")), parser.rows)
+    groups = merge(previous, parser.rows)
     lines = [f"  {json.dumps(k, ensure_ascii=False)}: {v}" for k, v in groups.items()]
     tmp = TARGET.with_suffix(".tmp")
     tmp.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8")
