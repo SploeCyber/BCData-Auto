@@ -1,0 +1,25 @@
+name: Sync collabs
+on:
+  schedule:
+    - cron: "25 8 * * *"
+  workflow_dispatch:
+concurrency:
+  group: update-game-data
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          python3 -m unittest discover -s tests -p test_collabs.py
+          python3 sync_collabs.py
+          if git diff --quiet -- collabs.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update collab groups from Battle Cats Wiki" -- collabs.json
+          git push

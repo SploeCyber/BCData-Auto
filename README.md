@@ -1,80 +1,151 @@
 # BCData-Auto
 
-Self-updating collection of game data for **The Battle Cats** (en / jp / kr / tw).
+Game data for **The Battle Cats** across four regions — `en`, `jp`, `kr`, and
+`tw`. [BCSFE-Extended](https://github.com/SploeCyber/BCSFE-Extended) uses
+this repository to find game versions, verify downloads, and populate its
+collaboration selector.
 
-Unlike a static mirror, this repo updates **itself**: a scheduled GitHub
-Actions workflow checks APKPure for new game versions every day, and when a
-new version appears it downloads the APK, extracts the game data,
-and publishes a release with the compressed archives — fully automatically.
+[Use the data](#use-the-data) · [Run an update](#run-an-update) · [Build locally](#build-locally) · [Maintain collab groups](#maintain-collab-groups) · [Verify releases](#verify-releases)
 
-## How it works
+## Use the data
 
-Pipeline (per region, only when a new version is detected):
+**Using BCSFE-Extended?** The editor already points here. To restore the
+default game data URL, paste this address into the editor’s repository setting.
 
-1. [`apkdown`](https://github.com/SploeCyber/apkdown) — get latest version + download the APK from APKPure
-2. [`APKEditor`](https://github.com/REAndroid/APKEditor) — merge split APKs into one APK (SHA-256 checked at installation)
-3. [`tbctk-cli`](https://github.com/SploeCyber/tbctk) — extract/decrypt `DataLocal` + `resLocal` packs into a temporary directory
-4. `tar.xz` — compress into `<cc>-<version>.tar.xz`
-5. tag `v<version>-<regions>` + GitHub release with the archives
-6. verify downloaded archives against local SHA-256 hashes, then commit [`metadata.json`](metadata.json) and [`checksums.json`](checksums.json) together
-
-`metadata.json` starts at the latest version — old versions are not backfilled.
-
-The Rust tools are installed from GitHub forks
-([apkdown](https://github.com/SploeCyber/apkdown),
-[tbctk](https://github.com/SploeCyber/tbctk) `build-fix` branch,
-[bccsv](https://github.com/SploeCyber/bccsv)), so updates keep working even
-if the original repositories disappear.
-
-## Using with BCSFE
-
-Set the game data URL in the BCSFE config to:
-
-```
+```text
 https://raw.githubusercontent.com/SploeCyber/BCData-Auto/main/metadata.json
 ```
 
-The archives have the standard structure (`DataLocal/`, `resLocal/`, and
-`resLocal_<lang>/` for en).
+**Downloading manually?** Open [Releases](https://github.com/SploeCyber/BCData-Auto/releases)
+and choose the `<region>-<version>.tar.xz` asset for your game. The source
+code ZIP contains the updater and indexes. The game files are in the release
+assets.
 
-## Running manually
+| File | What it contains |
+| --- | --- |
+| [metadata.json](metadata.json) | Download base URL and release path for each published region and version |
+| [checksums.json](checksums.json) | SHA-256, compressed size in bytes, and extracted file count for each archive |
+| [collabs.json](collabs.json) | Collaboration names and numeric cat IDs used by the selector |
+| [regions.json](regions.json) | Android package names and data packs to extract for each region |
 
-Use Linux with Python 3.11+, Git, curl, Java 17, GNU tar, xz, Cargo, pkg-config and OpenSSL development headers. Add ~/.cargo/bin to PATH. Publishing requires GitHub CLI with write access and a clean checkout of main.
+### Find an archive by version
 
-```sh
-bash scripts/setup_tools.sh        # installs apkdown, tbctk-cli (cargo), APKEditor.jar, needs java
-python3 update.py --dry-run        # show latest versions only
-python3 update.py --regions en     # process only en
-python3 update.py --skip-git       # build data locally without changing metadata or publishing
-python3 update.py                  # full run (needs gh auth + git push access)
+Read `metadata.json` and join `base_url` with the stored path. Several regions
+can share a release tag, so use the path exactly as published.
+
+```python
+import json
+from urllib.request import urlopen
+
+root = "https://raw.githubusercontent.com/SploeCyber/BCData-Auto/main/"
+with urlopen(root + "metadata.json", timeout=15) as response:
+    metadata = json.load(response)
+
+region, version = "en", "16.0.1"
+print(metadata["base_url"] + metadata["versions"][region][version])
 ```
 
-Trigger the cloud workflow: **Actions → Update game data → Run workflow**
-(or `gh workflow run update.yml`).
+Archives contain `DataLocal/` and `resLocal/`. English-region builds also
+include available `resLocal_<lang>/` packs. The updater tracks new releases
+as it finds them. Older versions may be absent.
 
-## Operations
+## Run an update
 
-The daily check queries up to four regions concurrently. Only apkdown is needed for the check. Separate caches hold each pinned binary and the JAR. A maximum of two builds run at once. Temporary APKs and extracted data are removed after each build. Archives use GNU tar and XZ -9.
+Open [GitHub Actions](https://github.com/SploeCyber/BCData-Auto/actions),
+choose a workflow, then select **Run workflow** on `main`.
 
-Use the preview input to skip publishing. Force rebuilds already indexed versions for testing and preserves their existing URLs and release assets. Only the main branch publish job has write access. A retry checks for existing files, uploads missing assets and verifies new downloads before committing both indexes. A mismatched asset stops publication and requires investigation.
+| Workflow | Schedule (UTC) | What it does |
+| --- | --- | --- |
+| [Update game data](.github/workflows/update.yml) | Daily at 06:00 | Checks for new versions, builds archives, and publishes verified downloads |
+| [Sync collabs](.github/workflows/collabs.yml) | Daily at 08:25 | Refreshes the selector list independently of game releases |
+| [Verify game data](.github/workflows/verify.yml) | Sunday at 04:15, pushes to `main`, and pull requests | Runs tests and checks every indexed archive |
 
-Run `python3 -m unittest discover -s tests -v` for offline tests and `python3 verify_releases.py` to download all indexed archives and compare hashes, sizes and file counts. GitHub Actions runs these checks weekly and on pushes to main.
+**To test a build safely**, choose **Update game data**, set `regions` to one
+region such as `jp`, and enable **preview**. Enable **force** too if the
+latest version is already indexed.
 
-## Layout
+| Input | Effect |
+| --- | --- |
+| `regions` | Comma-separated region codes. Defaults to all four. |
+| `preview` | Runs the build without publishing assets or committing indexes. |
+| `force` | Rebuilds known versions while keeping their published assets and URLs. New versions can still publish unless preview is enabled. |
 
-| Path | Purpose |
-|---|---|
-| `out/` | local archives, ignored by Git. Game data is distributed via Releases only. |
-| `metadata.json` | version → release-asset map for BCSFE |
-| `regions.json` | region → package name + packs config |
-| `update.py` | the updater orchestrator |
-| `scripts/setup_tools.sh` | tool installer (local + CI) |
-| `lib/APKEditor.jar` | downloaded APK merge tool, ignored by Git |
-| `.github/workflows/update.yml` | daily scheduled auto-update |
+### What happens during an update
+
+1. `apkdown` checks up to four regions concurrently. If nothing changed, the
+   workflow stops before setting up Java and the extraction tools.
+2. Up to two regions build at once. APKEditor merges split APKs and `tbctk-cli`
+   extracts the configured packs into temporary folders.
+3. GNU tar and **XZ -9** create one archive per region and version. Temporary
+   APKs and extracted data are cleaned up after each build.
+4. The publish job uploads missing assets, downloads them again, and compares
+   SHA-256 hashes. It commits `metadata.json` and `checksums.json` together
+   after verification succeeds.
+
+## Build locally
+
+Use Linux or WSL with Python 3.11+, Git, curl, Java 17, GNU tar, xz, Cargo,
+pkg-config, and OpenSSL development headers. Run commands from the repository root.
+
+```sh
+git clone https://github.com/SploeCyber/BCData-Auto.git
+cd BCData-Auto
+export PATH="$HOME/.cargo/bin:$PATH"
+bash scripts/setup_tools.sh check
+python3 update.py --dry-run
+```
+
+To build the current English version even if it is already indexed, run the
+following commands. The resulting archive and build plan stay in `out/`.
+
+```sh
+bash scripts/setup_tools.sh build
+python3 update.py --regions en --force --skip-git
+```
+
+> [!IMPORTANT]
+> Keep `--skip-git` for local builds. Running `python3 update.py` without
+> `--skip-git` or `--dry-run` can create releases and push commits. Publishing
+> requires a clean checkout of `main`, authenticated GitHub CLI, and write access.
+
+## Maintain collab groups
+
+[Sync collabs](sync_collabs.py) reads acquisition links from
+[Cat Release Order](https://battlecats.miraheze.org/wiki/Cat_Release_Order)
+by Battle Cats Wiki contributors. It recognizes collaboration events and
+River City capsule links. Existing assignments stay in their original groups.
+
+```sh
+python3 sync_collabs.py
+git diff -- collabs.json
+```
+
+For offline testing, pass a saved page to `python3 sync_collabs.py page.html`.
+Both commands update the local JSON file. Review ambiguous rows, missing
+links, and corrections to existing groups manually. If the source page loses
+too much coverage, the importer stops and keeps the previous index.
+
+## Verify releases
+
+| Command | Network | Checks |
+| --- | --- | --- |
+| `python3 -m unittest discover -s tests -v` | Offline | Updater and collab importer tests |
+| `python3 verify_releases.py` | Online | SHA-256, size, and file count of every listed archive |
+| `python3 verify_ci.py` | Online | Both checks and a combined summary |
+
+If an upload is interrupted, rerun the update. It skips existing assets and
+uploads missing ones. If verification reports a mismatch, inspect the asset
+and its checksum before retrying. The updater will not overwrite an existing
+asset automatically.
 
 ## Credits
 
-- [fieryhenry](https://codeberg.org/fieryhenry) — apkdown, tbctk, and the original
-  [BCData](https://git.battlecatsmodding.org/fieryhenry/BCData) pipeline this repo automates
-- [REAndroid](https://github.com/REAndroid) — APKEditor
-- Data is © PONOS Corporation; this repo is for modding/save-editing interoperability.
+[fieryhenry](https://codeberg.org/fieryhenry) created the original
+[BCData](https://git.battlecatsmodding.org/fieryhenry/BCData) pipeline,
+`apkdown`, and `tbctk`. This project uses the
+[apkdown](https://github.com/SploeCyber/apkdown),
+[tbctk](https://github.com/SploeCyber/tbctk), and
+[bccsv](https://github.com/SploeCyber/bccsv) forks maintained by SploeCyber,
+along with [APKEditor](https://github.com/REAndroid/APKEditor) by REAndroid.
+
+Game data © PONOS Corporation. This project supports modding and save-editor interoperability.

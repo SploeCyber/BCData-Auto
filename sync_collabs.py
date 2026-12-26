@@ -1,0 +1,97 @@
+"""Refresh the additive collab index from Battle Cats Wiki release-order rows."""
+import json
+import re
+import sys
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+
+SOURCE = "https://battlecats.miraheze.org/wiki/Cat_Release_Order"
+TARGET = Path(__file__).with_name("collabs.json")
+ALIASES = {
+    "Baki Hanma": "Baki",
+    "Demon Slayer: Kimetsu no Yaiba": "Demon Slayer",
+    "Fate/Stay Night: Heaven's Feel": "Fate/stay night [HF]",
+    "LINE Pokopang!": "LINE Pokopang",
+    "Mentori": "MENTORI",
+    "Neon Genesis Evangelion": "EVANGELION",
+    "Pikotaro": "PIKOTARO",
+    "Power Pro Baseball": "PowerPro Baseball",
+    "Puella Magi Madoka Magica": "Madoka Magica",
+}
+
+
+class ReleaseTable(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.cells = []
+        self.names = set()
+        self.rows = {}
+        self.in_cell = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.cells = []
+        elif tag == "td":
+            self.in_cell = True
+            self.cells.append("")
+            self.names = set()
+        elif tag == "a" and self.in_cell:
+            title = dict(attrs).get("title") or ""
+            name, sep, _ = title.partition(" Collaboration Event")
+            if title.startswith("River City Clash Capsules"):
+                self.names.add("River City")
+            elif sep and name and name.isprintable() and len(name) <= 128:
+                self.names.add(ALIASES.get(name, name))
+
+    def handle_data(self, data):
+        if self.in_cell and self.cells:
+            self.cells[-1] += data
+
+    def handle_endtag(self, tag):
+        if tag == "td":
+            self.in_cell = False
+        if tag != "tr" or len(self.cells) < 5:
+            return
+        value = self.cells[0].strip()
+        if not re.fullmatch(r"[0-9]{1,5}", value) or len(self.names) != 1:
+            return
+        number = int(value)
+        name = next(iter(self.names))
+        if self.rows.setdefault(number, name) != name:
+            raise ValueError(f"Conflicting Wiki rows for {number}")
+
+
+def merge(groups, rows):
+    # Existing assignments include intentional splits such as Kerihime.
+    seen = {i for ids in groups.values() for i in ids}
+    if len(seen) != sum(map(len, groups.values())):
+        raise ValueError("Duplicate collab ID")
+    if len(seen.intersection(rows)) < len(seen) * 0.70:
+        raise ValueError("Wiki coverage dropped; keeping existing index")
+    for number, name in sorted(rows.items()):
+        if number not in seen:
+            groups.setdefault(name, []).append(number)
+    return {name: sorted(ids) for name, ids in groups.items()}
+
+
+def main():
+    if len(sys.argv) == 2:
+        html = Path(sys.argv[1]).read_text(encoding="utf-8")
+    else:
+        req = urllib.request.Request(SOURCE, headers={"User-Agent": "BCData-Auto/1.0 (+https://github.com/SploeCyber/BCData-Auto)"})
+        with urllib.request.urlopen(req, timeout=45) as response:
+            html = response.read().decode("utf-8")
+    parser = ReleaseTable()
+    parser.feed(html)
+    parser.close()
+    groups = merge(json.loads(TARGET.read_text(encoding="utf-8")), parser.rows)
+    lines = [f"  {json.dumps(k, ensure_ascii=False)}: {v}" for k, v in groups.items()]
+    tmp = TARGET.with_suffix(".tmp")
+    tmp.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8")
+    tmp.replace(TARGET)
+    print(len(groups), "groups,", sum(map(len, groups.values())), "cats")
+
+
+if __name__ == "__main__":
+    main()
